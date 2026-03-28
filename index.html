@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Color Walk 转盘</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #1a1a2e;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    h1 {
+      color: #fff;
+      font-size: 1.4rem;
+      letter-spacing: 0.2em;
+      margin-bottom: 8px;
+      text-align: center;
+    }
+
+    .subtitle {
+      color: rgba(255,255,255,0.45);
+      font-size: 0.8rem;
+      margin-bottom: 28px;
+      letter-spacing: 0.1em;
+    }
+
+    .wheel-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* 指针 */
+    .pointer {
+      position: absolute;
+      top: -18px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 0;
+      height: 0;
+      border-left: 14px solid transparent;
+      border-right: 14px solid transparent;
+      border-top: 28px solid #fff;
+      filter: drop-shadow(0 2px 6px rgba(0,0,0,0.5));
+      z-index: 10;
+    }
+
+    canvas {
+      display: block;
+      cursor: pointer;
+      border-radius: 50%;
+      box-shadow: 0 8px 40px rgba(0,0,0,0.5);
+    }
+
+    .hint {
+      color: rgba(255,255,255,0.5);
+      font-size: 0.8rem;
+      margin-top: 20px;
+      text-align: center;
+    }
+
+    /* 结果遮罩 */
+    .overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.65);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+    }
+    .overlay.show { display: flex; }
+
+    .result-card {
+      background: #fff;
+      border-radius: 20px;
+      padding: 36px 40px;
+      text-align: center;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+      animation: popIn 0.35s cubic-bezier(0.34,1.56,0.64,1);
+      max-width: 80vw;
+    }
+
+    @keyframes popIn {
+      from { transform: scale(0.5); opacity: 0; }
+      to   { transform: scale(1);   opacity: 1; }
+    }
+
+    .result-swatch {
+      width: 100px;
+      height: 100px;
+      border-radius: 50%;
+      margin: 0 auto 16px;
+      border: 4px solid rgba(0,0,0,0.08);
+    }
+
+    .result-name-zh {
+      font-size: 2rem;
+      font-weight: 700;
+      color: #222;
+      margin-bottom: 2px;
+    }
+
+    .result-name-en {
+      font-size: 0.9rem;
+      color: #888;
+      margin-bottom: 12px;
+      letter-spacing: 0.05em;
+    }
+
+    .result-hex {
+      display: inline-block;
+      background: #f0f0f0;
+      border-radius: 8px;
+      padding: 4px 14px;
+      font-size: 1rem;
+      font-family: monospace;
+      color: #444;
+      margin-bottom: 24px;
+      letter-spacing: 0.05em;
+    }
+
+    .btn-again {
+      display: block;
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 12px;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #fff;
+      cursor: pointer;
+      letter-spacing: 0.05em;
+      transition: opacity 0.15s;
+    }
+    .btn-again:active { opacity: 0.75; }
+  </style>
+</head>
+<body>
+
+  <h1>Color Walk</h1>
+  <p class="subtitle">点击转盘，开始寻色之旅</p>
+
+  <div class="wheel-wrap">
+    <div class="pointer"></div>
+    <canvas id="wheel"></canvas>
+  </div>
+
+  <p class="hint" id="hint">点击转盘开始</p>
+
+  <!-- 结果弹窗 -->
+  <div class="overlay" id="overlay">
+    <div class="result-card" id="resultCard">
+      <div class="result-swatch" id="swatch"></div>
+      <div class="result-name-zh" id="nameZh"></div>
+      <div class="result-name-en" id="nameEn"></div>
+      <div class="result-hex" id="hexVal"></div>
+      <button class="btn-again" id="btnAgain">再转一次</button>
+    </div>
+  </div>
+
+<script>
+const COLORS = [
+  { zh: "红色",  en: "Red",          hex: "#E74C3C" },
+  { zh: "橙色",  en: "Orange",       hex: "#E67E22" },
+  { zh: "黄色",  en: "Yellow",       hex: "#F1C40F" },
+  { zh: "黄绿",  en: "Yellow-Green", hex: "#7DCE13" },
+  { zh: "绿色",  en: "Green",        hex: "#27AE60" },
+  { zh: "青色",  en: "Cyan",         hex: "#1ABC9C" },
+  { zh: "蓝色",  en: "Blue",         hex: "#2980B9" },
+  { zh: "靛蓝",  en: "Indigo",       hex: "#5C6BC0" },
+  { zh: "紫色",  en: "Purple",       hex: "#9B59B6" },
+  { zh: "粉色",  en: "Pink",         hex: "#E91E8C" },
+  { zh: "棕色",  en: "Brown",        hex: "#795548" },
+  { zh: "白色",  en: "White",        hex: "#ECEFF1" },
+];
+
+const N = COLORS.length;
+const ARC = (2 * Math.PI) / N;
+
+const canvas = document.getElementById("wheel");
+const ctx = canvas.getContext("2d");
+
+// 响应式尺寸
+const SIZE = Math.min(window.innerWidth * 0.88, 360);
+canvas.width = SIZE;
+canvas.height = SIZE;
+const R = SIZE / 2;   // 外径
+const cx = R, cy = R; // 圆心
+
+let currentAngle = 0; // 当前转盘旋转弧度
+let spinning = false;
+
+function drawWheel(angle) {
+  ctx.clearRect(0, 0, SIZE, SIZE);
+
+  for (let i = 0; i < N; i++) {
+    const start = angle + i * ARC;
+    const end   = start + ARC;
+    const color = COLORS[i];
+
+    // 扇区
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, R - 2, start, end);
+    ctx.closePath();
+    ctx.fillStyle = color.hex;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.35)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // 文字
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(start + ARC / 2);
+    ctx.textAlign = "right";
+    ctx.fillStyle = needsDarkText(color.hex) ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.92)";
+    ctx.font = `bold ${Math.round(SIZE * 0.044)}px -apple-system, "PingFang SC", sans-serif`;
+    ctx.fillText(color.zh, R - 14, 5);
+    ctx.restore();
+  }
+
+  // 中心圆
+  ctx.beginPath();
+  ctx.arc(cx, cy, R * 0.18, 0, 2 * Math.PI);
+  ctx.fillStyle = "#1a1a2e";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.3)";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // 中心 SPIN 文字
+  ctx.fillStyle = "#fff";
+  ctx.font = `bold ${Math.round(SIZE * 0.055)}px sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("SPIN", cx, cy);
+}
+
+// 判断是否需要深色文字（白色/亮色背景）
+function needsDarkText(hex) {
+  const r = parseInt(hex.slice(1,3),16);
+  const g = parseInt(hex.slice(3,5),16);
+  const b = parseInt(hex.slice(5,7),16);
+  return (r*0.299 + g*0.587 + b*0.114) > 160;
+}
+
+// 根据停止角度获取选中颜色索引
+// 指针在顶部（-π/2），转盘顺时针旋转
+function getSelectedIndex(angle) {
+  // 指针朝上，对应的转盘角度是 -π/2（或 3π/2）
+  // 转盘绘制时第 i 块起始角 = angle + i*ARC
+  // 哪块覆盖 -π/2 处即为选中
+  const pointer = -Math.PI / 2;
+  // 归一化 angle
+  const norm = ((pointer - angle) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+  return Math.floor(norm / ARC) % N;
+}
+
+function easeOut(t) {
+  return 1 - Math.pow(1 - t, 4);
+}
+
+function spin() {
+  if (spinning) return;
+  spinning = true;
+  document.getElementById("hint").textContent = "旋转中…";
+
+  const extraSpins = (5 + Math.floor(Math.random() * 5)) * 2 * Math.PI;
+  const extraAngle = Math.random() * 2 * Math.PI;
+  const totalDelta = extraSpins + extraAngle;
+  const duration   = 3500 + Math.random() * 1000; // ms
+
+  const startAngle = currentAngle;
+  let startTime = null;
+
+  function frame(ts) {
+    if (!startTime) startTime = ts;
+    const elapsed = ts - startTime;
+    const t = Math.min(elapsed / duration, 1);
+    currentAngle = startAngle + totalDelta * easeOut(t);
+    drawWheel(currentAngle);
+
+    if (t < 1) {
+      requestAnimationFrame(frame);
+    } else {
+      currentAngle = startAngle + totalDelta;
+      spinning = false;
+      showResult();
+    }
+  }
+
+  requestAnimationFrame(frame);
+}
+
+function showResult() {
+  const idx = getSelectedIndex(currentAngle);
+  const color = COLORS[idx];
+
+  document.getElementById("swatch").style.background = color.hex;
+  document.getElementById("nameZh").textContent = color.zh;
+  document.getElementById("nameEn").textContent = color.en;
+  document.getElementById("hexVal").textContent = color.hex.toUpperCase();
+
+  const btn = document.getElementById("btnAgain");
+  btn.style.background = color.hex;
+  btn.style.color = needsDarkText(color.hex) ? "#333" : "#fff";
+
+  document.getElementById("hint").textContent = "点击转盘开始";
+  document.getElementById("overlay").classList.add("show");
+}
+
+// 关闭遮罩
+document.getElementById("btnAgain").addEventListener("click", () => {
+  document.getElementById("overlay").classList.remove("show");
+});
+
+// 点击/触摸转盘
+canvas.addEventListener("click", spin);
+canvas.addEventListener("touchend", (e) => { e.preventDefault(); spin(); }, { passive: false });
+
+// 初始绘制
+drawWheel(currentAngle);
+</script>
+</body>
+</html>
